@@ -67,44 +67,55 @@ export const AuthProvider = ({ children }) => {
   // Hydrate user from server on refresh when we already have a token
   // eslint-disable-next-line react-hooks/exhaustive-deps
   useEffect(() => {
-    if (!token || user) {
-      if (!token && checking) setChecking(false);
+    // No token -> nothing to hydrate.
+    if (!token) {
+      setChecking(false);
       return;
     }
+
+    // User already exists (e.g. login() just populated it).
+    if (user) {
+      setChecking(false);
+      return;
+    }
+
     let cancelled = false;
     setChecking(true);
-    console.log("🔄 Hydrating user from server");
 
     AuthApi.validate()
-        .then((res) => {
-          console.log("🔄 Hydrate validate() response:", res.data);
-          if (!cancelled) applyUser(res.data);
-        })
-        .catch((err) => {
-          console.error("🔄 Hydrate validate() failed:", err);
-          if (!cancelled) applyUser(null);
-        })
-        .finally(() => { if (!cancelled) setChecking(false); });
+      .then((res) => {
+        if (!cancelled) applyUser(res.data);
+      })
+      .catch(() => {
+        if (!cancelled) applyUser(null);
+      })
+      .finally(() => {
+        if (!cancelled) setChecking(false);
+      });
 
-    return () => { cancelled = true; };
-  }, [token]); // Intentionally only token to avoid redundant validate() calls on login
+    return () => {
+      cancelled = true;
+    };
+  }, [token, user, applyUser]);
 
   const login = useCallback(async (credentials) => {
-    const res = await AuthApi.login(credentials);
-    applyToken(res.data.token);
+    setChecking(true);
+
     try {
+      const res = await AuthApi.login(credentials);
+      applyToken(res.data.token);
+
       const v = await AuthApi.validate();
-      console.log("🔓 Login validate() response:", v.data);
       applyUser(v.data);
-      console.log("✅ Auth state after login:", {
-        isAuthenticated: true,
+
+      return {
         verified: !!v.data?.isVerified,
-      });
-      return { verified: !!v.data?.isVerified };
+      };
     } catch (err) {
-      console.error("❌ Login validate() failed:", err);
       applyUser(null);
-      return { verified: false };
+      throw err;
+    } finally {
+      setChecking(false);
     }
   }, [applyToken, applyUser]);
 
